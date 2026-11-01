@@ -545,6 +545,24 @@ HWND get_client_surface_window( struct client_surface *surface )
     return ret;
 }
 
+static BOOL has_client_surface( HWND hwnd )
+{
+    struct client_surface *surface;
+    BOOL ret = FALSE;
+
+    pthread_mutex_lock( &surfaces_lock );
+    LIST_FOR_EACH_ENTRY( surface, &client_surfaces, struct client_surface, entry )
+    {
+        if (surface->hwnd == hwnd || surface->toplevel == hwnd)
+        {
+            ret = TRUE;
+            break;
+        }
+    }
+    pthread_mutex_unlock( &surfaces_lock );
+    return ret;
+}
+
 /*******************************************************************
  *           get_hwnd_message_parent
  *
@@ -2537,7 +2555,7 @@ static BOOL expose_window_surface( HWND hwnd, UINT flags, const RECT *rect )
         exposed_rect = map_dpi_rect( *rect, raw_dpi, get_dpi_for_window( hwnd ) );
     }
 
-    if (!surface || surface == &dummy_surface)
+    if (!surface || surface == &dummy_surface || has_client_surface( hwnd ) || is_window_blur_behind( hwnd ))
     {
         NtUserRedrawWindow( hwnd, rect ? &exposed_rect : NULL, NULL, flags );
         if (surface) window_surface_release( surface );
