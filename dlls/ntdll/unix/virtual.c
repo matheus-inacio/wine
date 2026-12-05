@@ -37,6 +37,9 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
+#ifdef __linux__
+# include <sys/prctl.h>
+#endif
 #ifdef HAVE_SYS_SYSINFO_H
 # include <sys/sysinfo.h>
 #endif
@@ -1956,6 +1959,138 @@ static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
 }
 
 
+#ifdef __linux__
+static BOOL map_unaligned_pe_section_cached( int fd, void *host_addr, size_t host_size,
+                                             size_t size, off_t offset, int prot, unsigned int flags )
+{
+    static const size_t min_cache_size = 65536;
+    const char *env = getenv( "WINE_PE_SECTION_CACHE" );
+    const char *base_dir;
+    char cache_dir[PATH_MAX];
+    char cache_path[PATH_MAX];
+    char tmp_path[PATH_MAX];
+    struct stat st, cst;
+    int cache_fd, tmp_fd;
+    char *buf;
+    size_t copied = 0;
+
+    if (env && !strcmp( env, "0" )) return FALSE;
+    if (size < min_cache_size) return FALSE;
+    if (fstat( fd, &st ) != 0 || !S_ISREG( st.st_mode )) return FALSE;
+
+    if ((base_dir = getenv( "WINE_PE_CACHE_DIR" )) && base_dir[0])
+    {
+        if (snprintf( cache_dir, sizeof(cache_dir), "%s", base_dir ) >= (int)sizeof(cache_dir))
+            return FALSE;
+    }
+    else if ((base_dir = getenv( "XDG_CACHE_HOME" )) && base_dir[0])
+    {
+        if (snprintf( cache_dir, sizeof(cache_dir), "%s/wine-pe-cache", base_dir ) >= (int)sizeof(cache_dir))
+            return FALSE;
+    }
+    else if ((base_dir = getenv( "HOME" )) && base_dir[0])
+    {
+        char parent_dir[PATH_MAX];
+        if (snprintf( parent_dir, sizeof(parent_dir), "%s/.cache", base_dir ) < (int)sizeof(parent_dir))
+            mkdir( parent_dir, 0700 );
+        if (snprintf( cache_dir, sizeof(cache_dir), "%s/.cache/wine-pe-cache", base_dir ) >= (int)sizeof(cache_dir))
+            return FALSE;
+    }
+    else return FALSE;
+
+    mkdir( cache_dir, 0700 );
+
+    if (snprintf( cache_path, sizeof(cache_path), "%s/%lx_%lx_%lx_%lx_%lx_%lx_%lx.bin",
+                  cache_dir, (unsigned long)st.st_dev, (unsigned long)st.st_ino,
+                  (unsigned long)st.st_size, (unsigned long)st.st_mtim.tv_sec,
+                  (unsigned long)st.st_mtim.tv_nsec, (unsigned long)offset,
+                  (unsigned long)size ) >= (int)sizeof(cache_path))
+        return FALSE;
+
+    cache_fd = open( cache_path, O_RDONLY | O_CLOEXEC );
+    if (cache_fd >= 0)
+    {
+        BOOL ok = (fstat( cache_fd, &cst ) == 0 && (size_t)cst.st_size == host_size &&
+                   mmap( host_addr, host_size, prot, flags, cache_fd, 0 ) != MAP_FAILED);
+        close( cache_fd );
+        if (ok) return TRUE;
+    }
+
+    if (snprintf( tmp_path, sizeof(tmp_path), "%s.tmp.%d.%lx",
+                  cache_path, (int)getpid(), (unsigned long)pthread_self() ) >= (int)sizeof(tmp_path))
+        return FALSE;
+
+    tmp_fd = open( tmp_path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600 );
+    if (tmp_fd < 0) return FALSE;
+
+    buf = malloc( 262144 );
+    if (!buf)
+    {
+        close( tmp_fd );
+        unlink( tmp_path );
+        return FALSE;
+    }
+
+    while (copied < size)
+    {
+        size_t chunk = min( size - copied, (size_t)262144 );
+        ssize_t nread;
+        size_t written = 0;
+
+        do { nread = pread( fd, buf, chunk, offset + copied ); } while (nread < 0 && errno == EINTR);
+        if (nread < 0)
+        {
+            free( buf );
+            close( tmp_fd );
+            unlink( tmp_path );
+            return FALSE;
+        }
+        if (nread == 0) break;
+
+        while (written < (size_t)nread)
+        {
+            ssize_t nw;
+            do { nw = write( tmp_fd, buf + written, (size_t)nread - written ); } while (nw < 0 && errno == EINTR);
+            if (nw <= 0)
+            {
+                free( buf );
+                close( tmp_fd );
+                unlink( tmp_path );
+                return FALSE;
+            }
+            written += nw;
+        }
+        copied += nread;
+    }
+    free( buf );
+
+    if (ftruncate( tmp_fd, host_size ) != 0)
+    {
+        close( tmp_fd );
+        unlink( tmp_path );
+        return FALSE;
+    }
+    close( tmp_fd );
+
+    if (rename( tmp_path, cache_path ) != 0)
+    {
+        unlink( tmp_path );
+        return FALSE;
+    }
+
+    cache_fd = open( cache_path, O_RDONLY | O_CLOEXEC );
+    if (cache_fd < 0) return FALSE;
+
+    if (mmap( host_addr, host_size, prot, flags, cache_fd, 0 ) == MAP_FAILED)
+    {
+        close( cache_fd );
+        return FALSE;
+    }
+    close( cache_fd );
+    return TRUE;
+}
+#endif
+
 /***********************************************************************
  *           map_file_into_view
  *
@@ -2004,6 +2139,12 @@ static NTSTATUS map_file_into_view( struct file_view *view, int fd, size_t start
         switch (errno)
         {
         case EINVAL:  /* file offset is not page-aligned, fall back to read() */
+#ifdef __linux__
+            if ((view->protect & SEC_IMAGE) && !(vprot & VPROT_WRITE) && (flags & MAP_PRIVATE) &&
+                (offset & host_page_mask) &&
+                map_unaligned_pe_section_cached( fd, host_addr, host_size, size, offset, prot, flags ))
+                return STATUS_SUCCESS;
+#endif
             break;
         case ENOEXEC:
         case ENODEV:  /* filesystem doesn't support mmap(), fall back to read() */
@@ -3253,6 +3394,14 @@ void virtual_init(void)
     pthread_mutexattr_settype( &attr, PTHREAD_MUTEX_RECURSIVE );
     pthread_mutex_init( &virtual_mutex, &attr );
     pthread_mutexattr_destroy( &attr );
+
+#if defined(__linux__) && defined(PR_SET_THP_DISABLE)
+    {
+        const char *disable_thp = getenv( "WINE_DISABLE_THP" );
+        if (disable_thp && !strcmp( disable_thp, "1" ))
+            prctl( PR_SET_THP_DISABLE, 1, 0, 0, 0 );
+    }
+#endif
 
 #ifdef __aarch64__
     host_page_size = sysconf( _SC_PAGESIZE );

@@ -545,6 +545,24 @@ HWND get_client_surface_window( struct client_surface *surface )
     return ret;
 }
 
+static BOOL has_client_surface( HWND hwnd )
+{
+    struct client_surface *surface;
+    BOOL ret = FALSE;
+
+    pthread_mutex_lock( &surfaces_lock );
+    LIST_FOR_EACH_ENTRY( surface, &client_surfaces, struct client_surface, entry )
+    {
+        if (surface->hwnd == hwnd || surface->toplevel == hwnd)
+        {
+            ret = TRUE;
+            break;
+        }
+    }
+    pthread_mutex_unlock( &surfaces_lock );
+    return ret;
+}
+
 /*******************************************************************
  *           get_hwnd_message_parent
  *
@@ -1230,6 +1248,13 @@ UINT get_window_dpi_awareness_context( HWND hwnd )
     {
         RtlSetLastWin32Error( ERROR_INVALID_WINDOW_HANDLE );
         return 0;
+    }
+
+    if ((NTUSER_DPI_CONTEXT_GET_FLAGS( ctx ) & NTUSER_DPI_CONTEXT_FLAG_PROCESS) &&
+        is_current_process_window( hwnd ))
+    {
+        ctx = NtUserGetProcessDpiAwarenessContext( GetCurrentProcess() ) & ~NTUSER_DPI_CONTEXT_FLAG_PROCESS;
+        if (NTUSER_DPI_CONTEXT_IS_MONITOR_AWARE( ctx )) ctx = NTUSER_DPI_PER_MONITOR_AWARE;
     }
 
     return ctx;
@@ -2225,7 +2250,7 @@ static BOOL get_default_window_surface( HWND hwnd, const RECT *surface_rect, str
 static struct window_surface *get_window_surface( HWND hwnd, UINT swp_flags, BOOL create_layered,
                                                   struct window_rects *rects, RECT *surface_rect )
 {
-    BOOL shaped, needs_surface, create_opaque, is_layered, is_child;
+    BOOL shaped, needs_surface, create_opaque, is_layered, is_child, blur_behind;
     HWND parent = NtUserGetAncestor( hwnd, GA_PARENT );
     struct window_surface *new_surface;
     struct window_rects monitor_rects;
@@ -2258,8 +2283,9 @@ static struct window_surface *get_window_surface( HWND hwnd, UINT swp_flags, BOO
     if (!get_surface_rect( &rects->visible, surface_rect )) needs_surface = FALSE;
     if (!get_default_window_surface( hwnd, surface_rect, &new_surface )) return NULL;
 
-    is_layered = new_surface && new_surface->alpha_mask;
-    create_opaque = !(get_window_long( hwnd, GWL_EXSTYLE ) & WS_EX_LAYERED);
+    blur_behind = is_window_blur_behind( hwnd );
+    is_layered = (new_surface && new_surface->alpha_mask) || blur_behind;
+    create_opaque = !(get_window_long( hwnd, GWL_EXSTYLE ) & WS_EX_LAYERED) && !blur_behind;
 
     if ((create_opaque && is_layered) || (create_layered && !is_layered))
     {
@@ -2529,7 +2555,7 @@ static BOOL expose_window_surface( HWND hwnd, UINT flags, const RECT *rect )
         exposed_rect = map_dpi_rect( *rect, raw_dpi, get_dpi_for_window( hwnd ) );
     }
 
-    if (!surface || surface == &dummy_surface)
+    if (!surface || surface == &dummy_surface || has_client_surface( hwnd ) || is_window_blur_behind( hwnd ))
     {
         NtUserRedrawWindow( hwnd, rect ? &exposed_rect : NULL, NULL, flags );
         if (surface) window_surface_release( surface );
