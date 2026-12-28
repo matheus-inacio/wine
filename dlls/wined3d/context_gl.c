@@ -1170,6 +1170,9 @@ static BOOL wined3d_context_gl_set_pixel_format(struct wined3d_context_gl *conte
     HDC dc = context_gl->dc;
     int current;
 
+    if (!dc)
+        return FALSE;
+
     if (private && context_gl->dc_has_format)
         return TRUE;
 
@@ -1294,6 +1297,9 @@ static void context_restore_gl_context(const struct wined3d_gl_info *gl_info, HD
 static void wined3d_context_gl_update_window(struct wined3d_context_gl *context_gl)
 {
     if (!context_gl->c.swapchain)
+        return;
+
+    if (!context_gl->c.swapchain->dc)
         return;
 
     if (context_gl->window == context_gl->c.swapchain->win_handle &&
