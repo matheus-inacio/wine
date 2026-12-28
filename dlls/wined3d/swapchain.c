@@ -1644,6 +1644,8 @@ static HRESULT wined3d_swapchain_init(struct wined3d_swapchain *swapchain, struc
         return hr;
     }
 
+    swapchain->ever_visible = !!IsWindowVisible(window);
+
     swapchain->swapchain_ops = swapchain_ops;
     swapchain->device = device;
     swapchain->parent = parent;

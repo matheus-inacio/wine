@@ -4115,6 +4115,7 @@ struct wined3d_swapchain
     struct wined3d_texture *front_buffer;
     struct wined3d_gamma_ramp orig_gamma;
     bool reapply_mode;
+    bool ever_visible;
     const struct wined3d_format *ds_format;
     struct wined3d_palette *palette;
     RECT front_buffer_update;

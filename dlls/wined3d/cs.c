@@ -726,10 +726,37 @@ static void wined3d_cs_exec_present(struct wined3d_cs *cs, const void *data)
 
     swapchain->swapchain_ops->swapchain_present(swapchain, &op->src_rect, &op->dst_rect, op->swap_interval, op->flags);
 
-    /* Discard buffers if the swap effect allows it. */
+    /* Discard buffers if the swap effect allows it, or unload backbuffer
+     * GPU storage for hidden never-shown windowed swapchains (e.g. parked
+     * pre-warmed CEF browsers) so they do not pin hundreds of MiB of VRAM. */
     back_buffer = swapchain->back_buffers[desc->backbuffer_count - 1];
-    if (desc->swap_effect == WINED3D_SWAP_EFFECT_DISCARD || desc->swap_effect == WINED3D_SWAP_EFFECT_FLIP_DISCARD)
+    if (desc->windowed)
+    {
+        bool visible = !!IsWindowVisible(swapchain->win_handle);
+        bool discard = desc->swap_effect == WINED3D_SWAP_EFFECT_DISCARD
+                || desc->swap_effect == WINED3D_SWAP_EFFECT_FLIP_DISCARD;
+
+        if (visible)
+            swapchain->ever_visible = true;
+
+        if (!visible && (discard || !swapchain->ever_visible)
+                && !back_buffer->resource.map_count
+                && !(back_buffer->resource.access & WINED3D_RESOURCE_ACCESS_CPU))
+        {
+            TRACE("Unloading hidden swapchain %p backbuffer %p (%ux%u).\n",
+                    swapchain, back_buffer, desc->backbuffer_width, desc->backbuffer_height);
+            back_buffer->resource.resource_ops->resource_unload(&back_buffer->resource);
+            device_invalidate_state(swapchain->device, STATE_FRAMEBUFFER);
+        }
+        else if (discard)
+        {
+            wined3d_texture_validate_location(back_buffer, 0, WINED3D_LOCATION_DISCARDED);
+        }
+    }
+    else if (desc->swap_effect == WINED3D_SWAP_EFFECT_DISCARD || desc->swap_effect == WINED3D_SWAP_EFFECT_FLIP_DISCARD)
+    {
         wined3d_texture_validate_location(back_buffer, 0, WINED3D_LOCATION_DISCARDED);
+    }
 
     if (dsv && dsv->resource->type != WINED3D_RTYPE_BUFFER)
     {
