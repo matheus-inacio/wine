@@ -287,16 +287,26 @@ static void x11drv_client_surface_detach( struct client_surface *client )
     }
 }
 
-static void client_surface_update_geometry( HWND hwnd, struct x11drv_client_surface *surface )
+static void client_surface_update_geometry( HWND hwnd, struct x11drv_client_surface *surface, BOOL shrink_hidden )
 {
     RECT rect = surface->client.raw ? surface->client.monitor_rect : surface->client.virtual_rect;
     XWindowChanges changes = surface->changes;
     int mask = 0;
 
-    changes.x = rect.left;
-    changes.y = rect.top;
-    changes.width  = min( max( 1, rect.right - rect.left ), 65535 );
-    changes.height = min( max( 1, rect.bottom - rect.top ), 65535 );
+    if (shrink_hidden)
+    {
+        changes.x = 0;
+        changes.y = 0;
+        changes.width = 1;
+        changes.height = 1;
+    }
+    else
+    {
+        changes.x = rect.left;
+        changes.y = rect.top;
+        changes.width  = min( max( 1, rect.right - rect.left ), 65535 );
+        changes.height = min( max( 1, rect.bottom - rect.top ), 65535 );
+    }
 
     if (changes.x != surface->changes.x) mask |= CWX;
     if (changes.y != surface->changes.y) mask |= CWY;
@@ -310,30 +320,30 @@ static void client_surface_update_geometry( HWND hwnd, struct x11drv_client_surf
     XConfigureWindow( gdi_display, surface->window, mask, &changes );
 }
 
-static void client_surface_update_offscreen( HWND hwnd, struct x11drv_client_surface *surface )
+static void client_surface_update_offscreen( HWND hwnd, struct x11drv_client_surface *surface, BOOL visible )
 {
     BOOL offscreen = surface->client.offscreen || needs_offscreen_rendering( hwnd, surface->client.raw );
+    BOOL changed = (InterlockedExchange( &surface->client.offscreen, offscreen ) != offscreen);
     struct x11drv_win_data *data;
 
-    if (InterlockedExchange( &surface->client.offscreen, offscreen ) == offscreen)
-    {
-        if (!offscreen && (data = get_win_data( hwnd )))
-        {
-            attach_client_window( data, surface->window );
-            release_win_data( data );
-        }
-        return;
-    }
-    else
-    {
+    if (changed)
         TRACE( "%s offscreen %u\n", debugstr_client_surface( &surface->client ), offscreen );
-    }
 
     if (!offscreen)
     {
+        client_surface_update_geometry( hwnd, surface, FALSE );
 #ifdef SONAME_LIBXCOMPOSITE
-        if (usexcomposite) pXCompositeUnredirectWindow( gdi_display, surface->window, CompositeRedirectManual );
+        if (usexcomposite && surface->redirected)
+        {
+            pXCompositeUnredirectWindow( gdi_display, surface->window, CompositeRedirectManual );
+            surface->redirected = FALSE;
+        }
 #endif
+        if (!surface->mapped)
+        {
+            XMapWindow( gdi_display, surface->window );
+            surface->mapped = TRUE;
+        }
         if (surface->hdc_dst)
         {
             NtGdiDeleteObjectApp( surface->hdc_dst );
@@ -344,8 +354,15 @@ static void client_surface_update_offscreen( HWND hwnd, struct x11drv_client_sur
             NtGdiDeleteObjectApp( surface->hdc_src );
             surface->hdc_src = NULL;
         }
+        if ((data = get_win_data( hwnd )))
+        {
+            attach_client_window( data, surface->window );
+            release_win_data( data );
+        }
+        return;
     }
-    else
+
+    if (changed)
     {
         static const WCHAR displayW[] = {'D','I','S','P','L','A','Y', 0};
         UNICODE_STRING device_str = RTL_CONSTANT_STRING(displayW);
@@ -356,16 +373,37 @@ static void client_surface_update_offscreen( HWND hwnd, struct x11drv_client_sur
         surface->hdc_src = NtGdiOpenDCW( &device_str, NULL, NULL, 0, TRUE, NULL, NULL, NULL );
         set_dc_drawable( surface->hdc_src, surface->window, &rect, IncludeInferiors );
 
-#ifdef SONAME_LIBXCOMPOSITE
-        if (usexcomposite) pXCompositeRedirectWindow( gdi_display, surface->window, CompositeRedirectManual );
-#endif
+        if ((data = get_win_data( hwnd )))
+        {
+            detach_client_window( data, surface->window );
+            release_win_data( data );
+        }
     }
 
-    if ((data = get_win_data( hwnd )))
+    if (visible || surface->mapped)
     {
-        if (offscreen) detach_client_window( data, surface->window );
-        else attach_client_window( data, surface->window );
-        release_win_data( data );
+        BOOL state_changed = !surface->mapped;
+        client_surface_update_geometry( hwnd, surface, FALSE );
+        if (!surface->mapped)
+        {
+            XMapWindow( gdi_display, surface->window );
+            surface->mapped = TRUE;
+        }
+#ifdef SONAME_LIBXCOMPOSITE
+        if (usexcomposite && !surface->redirected)
+        {
+            pXCompositeRedirectWindow( gdi_display, surface->window, CompositeRedirectManual );
+            surface->redirected = TRUE;
+            state_changed = TRUE;
+        }
+#endif
+        if (state_changed) XSync( gdi_display, False );
+    }
+    else
+    {
+        /* Never-shown offscreen window (e.g. pre-warmed hidden CEF browser):
+         * keep unmapped and 1x1 until it becomes visible for the first time. */
+        client_surface_update_geometry( hwnd, surface, TRUE );
     }
 }
 
@@ -373,9 +411,9 @@ static void x11drv_client_surface_update( struct client_surface *client )
 {
     struct x11drv_client_surface *surface = impl_from_client_surface( client );
     HWND hwnd = client->hwnd;
+    BOOL visible = NtUserIsWindowVisible( hwnd );
 
-    client_surface_update_geometry( hwnd, surface );
-    client_surface_update_offscreen( hwnd, surface );
+    client_surface_update_offscreen( hwnd, surface, visible );
 }
 
 static void X11DRV_client_surface_present( struct client_surface *client, HDC hdc )
@@ -386,7 +424,7 @@ static void X11DRV_client_surface_present( struct client_surface *client, HDC hd
     Drawable window;
     HRGN region;
 
-    if (!hdc) return;
+    if (!hdc || !surface->mapped) return;
     window = X11DRV_get_whole_window( toplevel );
 
     /* if window is exclusive fullscreen, ignore the window region clipping rules */
@@ -444,7 +482,21 @@ struct client_surface *X11DRV_CreateClientSurface( HWND hwnd, int format, BOOL r
     if (!(surface = client_surface_create( &x11drv_client_surface_funcs, hwnd, format, raw ))) goto failed;
     surface->colormap = colormap;
     rect = raw ? surface->client.monitor_rect : surface->client.virtual_rect;
-    if (!(surface->window = create_client_window( hwnd, rect, &visual, colormap ))) goto failed;
+    if (!(surface->window = create_client_window( hwnd, rect, &visual, colormap, &surface->mapped ))) goto failed;
+    if (surface->mapped)
+    {
+        surface->changes.x = rect.left;
+        surface->changes.y = rect.top;
+        surface->changes.width = min( max( 1, rect.right - rect.left ), 65535 );
+        surface->changes.height = min( max( 1, rect.bottom - rect.top ), 65535 );
+    }
+    else
+    {
+        surface->changes.x = 0;
+        surface->changes.y = 0;
+        surface->changes.width = 1;
+        surface->changes.height = 1;
+    }
 
     TRACE( "Created %s for client window %lx\n", debugstr_client_surface( &surface->client ), surface->window );
     return &surface->client;

@@ -2367,10 +2367,11 @@ void destroy_client_window( HWND hwnd, Window client_window )
 /**********************************************************************
  *		create_client_window
  */
-Window create_client_window( HWND hwnd, RECT client_rect, const XVisualInfo *visual, Colormap colormap )
+Window create_client_window( HWND hwnd, RECT client_rect, const XVisualInfo *visual, Colormap colormap, BOOL *mapped )
 {
     struct x11drv_win_data *data = get_win_data( hwnd ), dummy = {0};
     XSetWindowAttributes attr;
+    BOOL should_map;
     Window ret;
     int x, y, cx, cy;
 
@@ -2385,10 +2386,23 @@ Window create_client_window( HWND hwnd, RECT client_rect, const XVisualInfo *vis
     attr.border_pixel = 0;
     attr.background_pixel = 0;
 
-    x = client_rect.left;
-    y = client_rect.top;
-    cx = min( max( 1, client_rect.right - client_rect.left ), 65535 );
-    cy = min( max( 1, client_rect.bottom - client_rect.top ), 65535 );
+    should_map = data->whole_window || NtUserIsWindowVisible( hwnd );
+    if (should_map)
+    {
+        x = client_rect.left;
+        y = client_rect.top;
+        cx = min( max( 1, client_rect.right - client_rect.left ), 65535 );
+        cy = min( max( 1, client_rect.bottom - client_rect.top ), 65535 );
+    }
+    else
+    {
+        /* Keep hidden offscreen windows unmapped at 1x1 under dummy_parent to avoid
+         * huge XComposite/Glamor/DRI3 VRAM allocations for invisible parked windows. */
+        x = 0;
+        y = 0;
+        cx = 1;
+        cy = 1;
+    }
 
     XSync( gdi_display, False ); /* make sure whole_window is known from gdi_display */
     ret = data->client_window = XCreateWindow( gdi_display,
@@ -2398,15 +2412,16 @@ Window create_client_window( HWND hwnd, RECT client_rect, const XVisualInfo *vis
                                                CWBackingStore | CWColormap | CWBorderPixel | CWBackPixel, &attr );
     if (data->client_window)
     {
-        XMapWindow( gdi_display, data->client_window );
+        if (should_map) XMapWindow( gdi_display, data->client_window );
         if (data->whole_window)
         {
             XFlush( gdi_display ); /* make sure client_window is created for XSelectInput */
             client_window_events_enable( data, data->client_window );
         }
-        TRACE( "%p xwin %lx/%lx\n", data->hwnd, data->whole_window, data->client_window );
+        TRACE( "%p xwin %lx/%lx mapped %u (%dx%d)\n", data->hwnd, data->whole_window, data->client_window, should_map, cx, cy );
     }
 
+    if (mapped) *mapped = (data->client_window && should_map);
     if (data != &dummy) release_win_data( data );
     return ret;
 }
