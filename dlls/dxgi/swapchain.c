@@ -749,8 +749,13 @@ static HRESULT STDMETHODCALLTYPE d3d11_swapchain_Present1(IDXGISwapChain4 *iface
     TRACE("iface %p, sync_interval %u, flags %#x, present_parameters %p.\n",
             iface, sync_interval, flags, present_parameters);
 
-    if (present_parameters)
-        FIXME("Ignored present parameters %p.\n", present_parameters);
+    if (present_parameters && (present_parameters->DirtyRectsCount || present_parameters->pScrollRect))
+    {
+        static unsigned int once;
+        if (!once++)
+            FIXME("Ignored present parameters %p (dirty_rects %u, scroll_rect %p).\n",
+                    present_parameters, present_parameters->DirtyRectsCount, present_parameters->pScrollRect);
+    }
 
     return d3d11_swapchain_present(swapchain, sync_interval, flags);
 }
@@ -2856,8 +2861,13 @@ static HRESULT STDMETHODCALLTYPE d3d12_swapchain_Present1(IDXGISwapChain4 *iface
     TRACE("iface %p, sync_interval %u, flags %#x, present_parameters %p.\n",
             iface, sync_interval, flags, present_parameters);
 
-    if (present_parameters)
-        FIXME("Ignored present parameters %p.\n", present_parameters);
+    if (present_parameters && (present_parameters->DirtyRectsCount || present_parameters->pScrollRect))
+    {
+        static unsigned int once;
+        if (!once++)
+            FIXME("Ignored present parameters %p (dirty_rects %u, scroll_rect %p).\n",
+                    present_parameters, present_parameters->DirtyRectsCount, present_parameters->pScrollRect);
+    }
 
     return d3d12_swapchain_present(swapchain, sync_interval, flags);
 }

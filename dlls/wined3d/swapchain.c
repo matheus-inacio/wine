@@ -644,6 +644,16 @@ static void swapchain_gl_present(struct wined3d_swapchain *swapchain,
         return;
     }
 
+    if (swapchain->state.desc.windowed && !IsWindowVisible(swapchain->win_handle))
+    {
+        TRACE("Skipping GL present for hidden window %p.\n", swapchain->win_handle);
+        wined3d_swapchain_gl_rotate(swapchain, context);
+        wined3d_texture_validate_location(swapchain->front_buffer, 0, WINED3D_LOCATION_DRAWABLE);
+        wined3d_texture_invalidate_location(swapchain->front_buffer, 0, ~WINED3D_LOCATION_DRAWABLE);
+        context_release(context);
+        return;
+    }
+
     TRACE("Presenting DC %p.\n", context_gl->dc);
 
     pixel_format = &wined3d_adapter_gl(swapchain->device->adapter)->pixel_formats[context_gl->pixel_format - 1];
