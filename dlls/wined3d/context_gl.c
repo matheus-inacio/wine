@@ -4573,6 +4573,10 @@ static void wined3d_context_gl_draw_indirect(struct wined3d_context_gl *context_
         GLenum idx_type = idx_size == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
         if (state->index_offset)
             FIXME("Ignoring index offset %u.\n", state->index_offset);
+        if (state->index_buffer && state->index_buffer->buffer_object
+                && state->index_buffer->buffer_object->buffer_offset)
+            FIXME("Ignoring index buffer chunk offset %Iu.\n",
+                    state->index_buffer->buffer_object->buffer_offset);
         GL_EXTCALL(glDrawElementsIndirect(gl_primitive_type, idx_type, offset));
     }
     else

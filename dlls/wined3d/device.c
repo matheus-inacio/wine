@@ -1338,10 +1338,12 @@ static bool use_buffer_chunk_suballocation(struct wined3d_device_gl *device_gl,
             return true;
 
         case GL_ELEMENT_ARRAY_BUFFER:
-            /* There is no way to specify an element array buffer offset for
-             * indirect draws in OpenGL. */
-            return device_gl->d.wined3d->flags & WINED3D_NO_DRAW_INDIRECT
-                    || !gl_info->supported[ARB_DRAW_INDIRECT];
+            /* Dynamic index buffers (e.g. UI quads in ANGLE/CEF and Avalonia)
+             * benefit significantly from client-thread chunk suballocation.
+             * Direct indexed draws already apply bo->buffer_offset; indirect
+             * indexed draws cannot specify an EBO offset in OpenGL, which is
+             * warned about in draw_indirect() if ever hit. */
+            return true;
 
         case GL_TEXTURE_BUFFER:
             return gl_info->supported[ARB_TEXTURE_BUFFER_RANGE];
