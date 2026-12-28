@@ -111,8 +111,12 @@ static HRESULT WINAPI update_manager_UnregisterWaitHandleCallback(IDirectManipul
 static HRESULT WINAPI update_manager_Update(IDirectManipulationUpdateManager *iface, IDirectManipulationFrameInfoProvider *provider)
 {
     struct directupdatemanager *This = impl_from_IDirectManipulationUpdateManager(iface);
-    FIXME("%p, %p\n", This, provider);
-    return E_NOTIMPL;
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p, %p: stub\n", This, provider);
+    else
+        TRACE("%p, %p\n", This, provider);
+    return S_OK;
 }
 
 struct IDirectManipulationUpdateManagerVtbl updatemanagerVtbl =
@@ -388,6 +392,7 @@ struct directviewport
 {
     IDirectManipulationViewport2 IDirectManipulationViewport2_iface;
     LONG ref;
+    LONG next_cookie;
 };
 
 static inline struct directviewport *impl_from_IDirectManipulationViewport2(IDirectManipulationViewport2 *iface)
@@ -440,15 +445,23 @@ static ULONG WINAPI viewport_Release(IDirectManipulationViewport2 *iface)
 static HRESULT WINAPI viewport_Enable(IDirectManipulationViewport2 *iface)
 {
     struct directviewport *This = impl_from_IDirectManipulationViewport2(iface);
-    FIXME("%p\n", This);
-    return E_NOTIMPL;
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p: stub\n", This);
+    else
+        TRACE("%p\n", This);
+    return S_OK;
 }
 
 static HRESULT WINAPI viewport_Disable(IDirectManipulationViewport2 *iface)
 {
     struct directviewport *This = impl_from_IDirectManipulationViewport2(iface);
-    FIXME("%p\n", This);
-    return E_NOTIMPL;
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p: stub\n", This);
+    else
+        TRACE("%p\n", This);
+    return S_OK;
 }
 
 static HRESULT WINAPI viewport_SetContact(IDirectManipulationViewport2 *iface, UINT32 id)
@@ -503,7 +516,11 @@ static HRESULT WINAPI viewport_GetViewportRect(IDirectManipulationViewport2 *ifa
 static HRESULT WINAPI viewport_SetViewportRect(IDirectManipulationViewport2 *iface, const RECT *viewport)
 {
     struct directviewport *This = impl_from_IDirectManipulationViewport2(iface);
-    FIXME("%p, %p\n", This, viewport);
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p, %p: stub\n", This, viewport);
+    else
+        TRACE("%p, %p\n", This, viewport);
     return S_OK;
 }
 
@@ -573,7 +590,11 @@ static HRESULT WINAPI viewport_RemoveContent(IDirectManipulationViewport2 *iface
 static HRESULT WINAPI viewport_SetViewportOptions(IDirectManipulationViewport2 *iface, DIRECTMANIPULATION_VIEWPORT_OPTIONS options)
 {
     struct directviewport *This = impl_from_IDirectManipulationViewport2(iface);
-    FIXME("%p, %d\n", This, options);
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p, %d: stub\n", This, options);
+    else
+        TRACE("%p, %d\n", This, options);
     return S_OK;
 }
 
@@ -594,7 +615,11 @@ static HRESULT WINAPI viewport_RemoveConfiguration(IDirectManipulationViewport2 
 static HRESULT WINAPI viewport_ActivateConfiguration(IDirectManipulationViewport2 *iface, DIRECTMANIPULATION_CONFIGURATION configuration)
 {
     struct directviewport *This = impl_from_IDirectManipulationViewport2(iface);
-    FIXME("%p, %d\n", This, configuration);
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p, %d: stub\n", This, configuration);
+    else
+        TRACE("%p, %d\n", This, configuration);
     return S_OK;
 }
 
@@ -616,15 +641,31 @@ static HRESULT WINAPI viewport_AddEventHandler(IDirectManipulationViewport2 *ifa
                     IDirectManipulationViewportEventHandler *eventHandler, DWORD *cookie)
 {
     struct directviewport *This = impl_from_IDirectManipulationViewport2(iface);
-    FIXME("%p, %p, %p, %p\n", This, window, eventHandler, cookie);
-    return E_NOTIMPL;
+    static unsigned int once;
+
+    if (!cookie)
+        return E_POINTER;
+    if (!eventHandler)
+        return E_INVALIDARG;
+
+    if (!once++)
+        FIXME("%p, %p, %p, %p: stub\n", This, window, eventHandler, cookie);
+    else
+        TRACE("%p, %p, %p, %p\n", This, window, eventHandler, cookie);
+
+    *cookie = InterlockedIncrement(&This->next_cookie);
+    return S_OK;
 }
 
 static HRESULT WINAPI viewport_RemoveEventHandler(IDirectManipulationViewport2 *iface, DWORD cookie)
 {
     struct directviewport *This = impl_from_IDirectManipulationViewport2(iface);
-    FIXME("%p, %ld\n", This, cookie);
-    return E_NOTIMPL;
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p, %ld: stub\n", This, cookie);
+    else
+        TRACE("%p, %ld\n", This, cookie);
+    return S_OK;
 }
 
 static HRESULT WINAPI viewport_SetInputMode(IDirectManipulationViewport2 *iface, DIRECTMANIPULATION_INPUT_MODE mode)
@@ -644,15 +685,23 @@ static HRESULT WINAPI viewport_SetUpdateMode(IDirectManipulationViewport2 *iface
 static HRESULT WINAPI viewport_Stop(IDirectManipulationViewport2 *iface)
 {
     struct directviewport *This = impl_from_IDirectManipulationViewport2(iface);
-    FIXME("%p\n", This);
-    return E_NOTIMPL;
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p: stub\n", This);
+    else
+        TRACE("%p\n", This);
+    return S_OK;
 }
 
 static HRESULT WINAPI viewport_Abandon(IDirectManipulationViewport2 *iface)
 {
     struct directviewport *This = impl_from_IDirectManipulationViewport2(iface);
-    FIXME("%p\n", This);
-    return E_NOTIMPL;
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p: stub\n", This);
+    else
+        TRACE("%p\n", This);
+    return S_OK;
 }
 
 static HRESULT WINAPI viewport_AddBehavior(IDirectManipulationViewport2 *iface, IUnknown *behavior, DWORD *cookie)
@@ -718,7 +767,7 @@ static HRESULT create_viewport(IDirectManipulationViewport2 **obj)
 {
     struct directviewport *object;
 
-    object = malloc(sizeof(*object));
+    object = calloc(1, sizeof(*object));
     if(!object)
         return E_OUTOFMEMORY;
 
@@ -773,15 +822,23 @@ static ULONG WINAPI direct_manip_Release(IDirectManipulationManager2 *iface)
 static HRESULT WINAPI direct_manip_Activate(IDirectManipulationManager2 *iface, HWND window)
 {
     struct directmanipulation *This = impl_from_IDirectManipulationManager2(iface);
-    FIXME("%p, %p\n", This, window);
-    return E_NOTIMPL;
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p, %p: stub\n", This, window);
+    else
+        TRACE("%p, %p\n", This, window);
+    return S_OK;
 }
 
 static HRESULT WINAPI direct_manip_Deactivate(IDirectManipulationManager2 *iface, HWND window)
 {
     struct directmanipulation *This = impl_from_IDirectManipulationManager2(iface);
-    FIXME("%p, %p\n", This, window);
-    return E_NOTIMPL;
+    static unsigned int once;
+    if (!once++)
+        FIXME("%p, %p: stub\n", This, window);
+    else
+        TRACE("%p, %p\n", This, window);
+    return S_OK;
 }
 
 static HRESULT WINAPI direct_manip_RegisterHitTestTarget(IDirectManipulationManager2 *iface, HWND window,
